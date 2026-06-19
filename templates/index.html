@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VulnScanner | Web Security Tool</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0a0e17;
+            color: #e6edf3;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 900px;
+            width: 100%;
+            background: #161b22;
+            border-radius: 16px;
+            border: 1px solid #30363d;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+        }
+        h1 {
+            color: #58a6ff;
+            font-size: 28px;
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .subtitle {
+            color: #8b949e;
+            margin-bottom: 25px;
+            font-size: 14px;
+            border-bottom: 1px solid #21262d;
+            padding-bottom: 15px;
+        }
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        input {
+            flex: 1;
+            padding: 14px 18px;
+            background: #0d1117;
+            border: 1px solid #30363d;
+            border-radius: 8px;
+            color: #c9d1d9;
+            font-size: 16px;
+            font-family: 'Courier New', monospace;
+            outline: none;
+            transition: 0.3s;
+            min-width: 200px;
+        }
+        input:focus {
+            border-color: #58a6ff;
+            box-shadow: 0 0 0 3px rgba(88, 166, 255, 0.2);
+        }
+        button {
+            padding: 14px 28px;
+            background: #238636;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+            transition: 0.2s;
+            font-family: 'Courier New', monospace;
+            white-space: nowrap;
+        }
+        button:hover { background: #2ea043; }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        #output-box {
+            background: #0d1117;
+            border: 1px solid #21262d;
+            border-radius: 10px;
+            padding: 20px;
+            min-height: 300px;
+            max-height: 550px;
+            overflow-y: auto;
+            font-size: 13px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            color: #c9d1d9;
+        }
+        #output-box::-webkit-scrollbar {
+            width: 8px;
+        }
+        #output-box::-webkit-scrollbar-track {
+            background: #161b22;
+        }
+        #output-box::-webkit-scrollbar-thumb {
+            background: #30363d;
+            border-radius: 4px;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            margin-left: 10px;
+        }
+        .badge-idle { background: #21262d; color: #8b949e; }
+        .badge-scanning { background: #d29922; color: #0d1117; }
+        .badge-done { background: #238636; color: white; }
+        .error-text { color: #f85149; }
+        .found-alert { color: #f0883e; font-weight: bold; }
+        .safe-text { color: #58a6ff; }
+        .footer {
+            margin-top: 15px;
+            text-align: right;
+            font-size: 12px;
+            color: #484f58;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛡️ VulnScanner</h1>
+        <div class="subtitle">
+            Automated SQLi & XSS Detection <span class="status-badge badge-idle" id="statusBadge">IDLE</span>
+        </div>
+
+        <div class="input-group">
+            <input type="text" id="targetUrl" placeholder="http://testphp.vulnweb.com/" value="http://testphp.vulnweb.com/">
+            <button id="scanBtn" onclick="startScan()">▶ START SCAN</button>
+        </div>
+
+        <div id="output-box">
+[+] Ready to scan.
+[+] Enter a target URL and click 'Start Scan'.
+        </div>
+        <div class="footer">⚠️ For authorized testing only. Do not use on production sites.</div>
+    </div>
+
+    <script>
+        const outputBox = document.getElementById('output-box');
+        const scanBtn = document.getElementById('scanBtn');
+        const statusBadge = document.getElementById('statusBadge');
+
+        function updateStatus(text, type) {
+            statusBadge.textContent = text;
+            statusBadge.className = 'status-badge';
+            if (type === 'scanning') statusBadge.classList.add('badge-scanning');
+            else if (type === 'done') statusBadge.classList.add('badge-done');
+            else statusBadge.classList.add('badge-idle');
+        }
+
+        function appendLog(line) {
+            // If line contains 'FOUND' or 'ALERT', color it orange
+            let formatted = line;
+            if (line.includes('[!]') || line.includes('FOUND') || line.includes('ALERT')) {
+                formatted = `<span class="found-alert">${line}</span>`;
+            } else if (line.includes('SAFE') || line.includes('Complete')) {
+                formatted = `<span class="safe-text">${line}</span>`;
+            } else if (line.includes('Error') || line.includes('error')) {
+                formatted = `<span class="error-text">${line}</span>`;
+            }
+            outputBox.innerHTML += formatted + '\n';
+            outputBox.scrollTop = outputBox.scrollHeight;
+        }
+
+        async function startScan() {
+            const url = document.getElementById('targetUrl').value.trim();
+            if (!url) {
+                appendLog('❌ Error: Please enter a URL.');
+                return;
+            }
+
+            // Reset output
+            outputBox.innerHTML = '';
+            appendLog(`[+] Initiating scan on: ${url}`);
+            appendLog('[+] Crawling pages and injecting payloads... (Max 5 pages)');
+            
+            scanBtn.disabled = true;
+            updateStatus('SCANNING...', 'scanning');
+
+            try {
+                const response = await fetch('/scan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url: url })
+                });
+
+                const data = await response.json();
+
+                if (data.error) {
+                    appendLog(`❌ Server Error: ${data.error}`);
+                } else {
+                    // Stream the logs line by line for a live feel
+                    if (data.logs && data.logs.length > 0) {
+                        for (let line of data.logs) {
+                            appendLog(line);
+                            // Small delay to mimic real-time scanning
+                            await new Promise(r => setTimeout(r, 50));
+                        }
+                    } else {
+                        appendLog('[+] Scan finished with no output logs.');
+                    }
+                    updateStatus('COMPLETED', 'done');
+                }
+            } catch (error) {
+                appendLog(`❌ Network/Connection Error: ${error.message}`);
+                updateStatus('ERROR', 'idle');
+            } finally {
+                scanBtn.disabled = false;
+            }
+        }
+
+        // Allow pressing Enter key to start scan
+        document.getElementById('targetUrl').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                startScan();
+            }
+        });
+    </script>
+</body>
+</html>
